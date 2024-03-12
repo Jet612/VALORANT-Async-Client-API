@@ -219,10 +219,11 @@ class Client:
             }
             async with session.get(f"https://pd.{shard_region}.a.pvp.net/match-history/v1/history/{puuid}?startIndex={start_index}&endIndex={end_index}"
             + (f"&queue={queue_id}" if queue_id != "null" else ""), headers=headers) as resp:
-                if resp.get("httpStatus") != None:
-                    return fromdict(httpStatusError, await content_verify(response=resp))
+                resp_data = await content_verify(response=resp)
+                if resp_data.get("httpStatus") != None:
+                    return fromdict(httpStatusError, resp_data)
                 else:
-                    return fromdict(MatchHistory, await content_verify(response=resp))
+                    return fromdict(MatchHistory, resp_data)
     
     
     @Limiter()
@@ -430,10 +431,11 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://glz-{region}-1.{shard_region}.a.pvp.net/pregame/v1/matches/{match_id}", headers=headers) as resp:
-                if resp.get("httpStatus") != None:
-                    return fromdict(httpStatusError, await content_verify(response=resp))
+                resp_data = await content_verify(response=resp)
+                if resp_data.get("httpStatus") != None:
+                    return fromdict(httpStatusError, resp_data)
                 else:
-                    return fromdict(PreGameDetails, await content_verify(response=resp))
+                    return fromdict(PreGameDetails, resp_data)
 
 
     #Current Game Endpoints
@@ -493,10 +495,11 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://glz-{region}-1.{shard_region}.a.pvp.net/core-game/v1/matches/{match_id}", headers=headers) as resp:
-                if resp.get("httpStatus") != None:
-                    return fromdict(httpStatusError, await content_verify(response=resp))
+                resp_data = await content_verify(response=resp)
+                if resp_data.get("httpStatus") != None:
+                    return fromdict(httpStatusError, resp_data)
                 else:
-                    return fromdict(CoreGameDetails, await content_verify(response=resp))
+                    return fromdict(CoreGameDetails, resp_data)
     
     
     @Limiter()
@@ -527,10 +530,11 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://glz-{region}-1.{shard_region}.a.pvp.net/core-game/v1/matches/{match_id}/loadouts", headers=headers) as resp:
-                if resp.get("httpStatus") != None:
-                    return fromdict(httpStatusError, await content_verify(response=resp))
+                resp_data = await content_verify(response=resp)
+                if resp_data.get("httpStatus") != None:
+                    return fromdict(httpStatusError, resp_data)
                 else:
-                    return fromdict(CoreGameMatchLoadout, await content_verify(response=resp))
+                    return fromdict(CoreGameMatchLoadout, resp_data)
 
 
 
