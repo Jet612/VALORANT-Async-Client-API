@@ -234,7 +234,7 @@ class RiotAuth:
         headers = {
             "Accept-Encoding": "deflate, gzip, zstd",
             # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "entitlements",
-            "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             "Cache-Control": "no-cache",
             "Accept": "application/json",
             "Authorization": f"{self.token_type} {self.access_token}",
@@ -264,7 +264,7 @@ class RiotAuth:
             headers = {
                 "Accept-Encoding": "deflate, gzip, zstd",
                 # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
-                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
                 "Cache-Control": "no-cache",
                 "Accept": "application/json",
             }
@@ -312,7 +312,7 @@ class RiotAuth:
             headers = {
                 "Accept-Encoding": "deflate, gzip, zstd",
                 # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
-                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
                 "Cache-Control": "no-cache",
                 "Accept": "application/json",
             }
