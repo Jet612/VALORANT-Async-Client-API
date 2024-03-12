@@ -10,6 +10,7 @@ from .response.errors import httpStatusError
 from dataclass_wizard import fromdict
 from .utils.limiter import Limiter
 from dataclass_wizard.errors import ParseError
+from typing import Union
 
 
 # Variables
@@ -65,7 +66,7 @@ class Client:
 
 
     @Limiter()
-    async def RSO_GetPlayerInfo(self):
+    async def RSO_GetPlayerInfo(self) -> dict:
         """Gets player info."""
         async with aiohttp.ClientSession() as session:
             headers = {
@@ -92,7 +93,7 @@ class Client:
     
     # PVP Endpoints
     @Limiter()
-    async def Content_FetchContent(self, region: str = None):
+    async def Content_FetchContent(self, region: str = None) -> dict:
         """Fetches content."""
         if region is None:
             region = self.region
@@ -110,15 +111,11 @@ class Client:
                 "X-Riot-ClientVersion": self.client_version
             }
             async with session.get(f"https://{region}.api.riotgames.com/val/content/v1/contents", headers=headers) as resp:
-                contentType = resp.headers.get("Content-Type")
-                if contentType == "application/json; charset=utf-8" or contentType == "application/json":
-                    return await resp.json()
-                elif contentType == "text/plain; charset=utf-8" or contentType == "text/plain":
-                    return json.loads(await resp.text())
+                return await content_verify(response=resp)
     
     
     @Limiter()
-    async def AccountXP_GetPlayer(self, puuid: str = None, region: str = None):
+    async def AccountXP_GetPlayer(self, puuid: str = None, region: str = None) -> dict:
         """Gets player's account XP."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -142,11 +139,11 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://pd.{shard_region}.a.pvp.net/account-xp/v1/players/{puuid}", headers=headers) as resp:
-                return json.loads(await resp.text())
+                return await content_verify(response=resp)
     
     
     @Limiter()
-    async def MMR_FetchPlayer(self, puuid: str = None, region: str = None):
+    async def MMR_FetchPlayer(self, puuid: str = None, region: str = None) -> dict:
         """Fetches player's MMR."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -176,7 +173,7 @@ class Client:
     
     
     @Limiter()
-    async def MatchHistory_FetchMatchHistory(self, puuid: str = None, region: str = None, start_index: int =0, end_index: int = 25, queue_id: str="null") -> MatchHistory:
+    async def MatchHistory_FetchMatchHistory(self, puuid: str = None, region: str = None, start_index: int =0, end_index: int = 25, queue_id: str="null") -> Union[MatchHistory, httpStatusError]:
         """Fetches match history.
         Pass in a queue_id to filter by queue. Start & End Index should be chunk of 25.
         Valid queue IDs: queues = [
@@ -229,7 +226,7 @@ class Client:
     
     
     @Limiter()
-    async def MatchDetails_FetchMatchDetails(self, matchId: str, region: str = None) -> MatchDetails:
+    async def MatchDetails_FetchMatchDetails(self, matchId: str, region: str = None) -> Union[MatchDetails, httpStatusError]:
         """Fetches match details."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -250,21 +247,16 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://pd.{shard_region}.a.pvp.net/match-details/v1/matches/{matchId}", headers=headers) as resp:
-                try:
-                    if resp.get("httpStatus") != None:
-                        return fromdict(httpStatusError, await content_verify(response=resp))
-                    else:
-                        ret= fromdict(MatchDetails, await content_verify(response=resp))
-                        return ret
-                except ParseError as err:
-                    print("Warning!!! Failed to parse the file. You are returned with a json struct.")
-                    print("Either change the modify the MatchDetails class in mmr.py & submit an issue to github")
-                    print(err)
-                    return await content_verify(response=resp)
+                resp_data = await content_verify(response=resp)
+                if resp_data.get("httpStatus") != None:
+                    return fromdict(httpStatusError, resp_data)
+                else:
+                    ret= fromdict(MatchDetails, resp_data)
+                    return ret
     
     
     @Limiter()
-    async def MMR_FetchCompetitiveUpdates(self, puuid: str = None, region: str = None):
+    async def MMR_FetchCompetitiveUpdates(self, puuid: str = None, region: str = None) -> dict:
         """Fetches competitive updates."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -293,7 +285,7 @@ class Client:
     
     
     @Limiter()
-    async def MMR_FetchLeaderboard(self, seasonId: str, startIndex: int = 0, size: int = 200, region: str = None):
+    async def MMR_FetchLeaderboard(self, seasonId: str, startIndex: int = 0, size: int = 200, region: str = None) -> dict:
         """Fetches Leaderboard."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -319,7 +311,7 @@ class Client:
     
     
     @Limiter()
-    async def Restrictions_FetchPlayerRestrictionsV2(self, region: str = None):
+    async def Restrictions_FetchPlayerRestrictionsV2(self, region: str = None) -> dict:
         """Fetches player restrictions."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -344,7 +336,7 @@ class Client:
     
     
     @Limiter()
-    async def ItemProgressionDefinitionsV2_Fetch(self, region: str = None):
+    async def ItemProgressionDefinitionsV2_Fetch(self, region: str = None) -> dict:
         """Fetches item progression definitions."""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -369,7 +361,7 @@ class Client:
 
 
     @Limiter()
-    async def Config_FetchConfig(self, region: str = None):
+    async def Config_FetchConfig(self, region: str = None) -> dict:
         """Fetch Config."""
         if region is None:
             region = self.region
@@ -412,7 +404,7 @@ class Client:
 
 
     @Limiter()
-    async def Pregame_GetMatch(self, region: str = None, match_id: str=None) -> PreGameDetails:
+    async def Pregame_GetMatch(self, region: str = None, match_id: str=None) -> Union[PreGameDetails, httpStatusError]:
         """Get info for a game in the pre-game stage"""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -438,7 +430,10 @@ class Client:
                 "X-Riot-Entitlements-JWT": self.entitlements_token
             }
             async with session.get(f"https://glz-{region}-1.{shard_region}.a.pvp.net/pregame/v1/matches/{match_id}", headers=headers) as resp:
-                return await content_verify(response=resp)
+                if resp.get("httpStatus") != None:
+                    return fromdict(httpStatusError, await content_verify(response=resp))
+                else:
+                    return fromdict(PreGameDetails, await content_verify(response=resp))
 
 
     #Current Game Endpoints
@@ -473,7 +468,7 @@ class Client:
     
     
     @Limiter()
-    async def CoreGame_FetchMatch(self, region: str = None, match_id: str = None) -> CoreGameDetails:
+    async def CoreGame_FetchMatch(self, region: str = None, match_id: str = None) -> Union[CoreGameDetails, httpStatusError]:
         """Get match details of a game in progress"""
         if self.entitlements_token is None or self.access_token is None:
             raise Exceptions.NotAuthorized("You must authorize before using this function.")
@@ -505,7 +500,7 @@ class Client:
     
     
     @Limiter()
-    async def CoreGame_FetchMatchLoadouts(self, region: str = None, match_id: str = None) -> CoreGameMatchLoadout:
+    async def CoreGame_FetchMatchLoadouts(self, region: str = None, match_id: str = None) -> Union[CoreGameMatchLoadout, httpStatusError]:
         """Get player skins and spray for a game in progress.
         It will return a CoreGameMatchLoadout Object.
         """
@@ -541,7 +536,7 @@ class Client:
 
     # Store Endpoints
     @Limiter()
-    async def Store_GetOffers(self, region: str = None):
+    async def Store_GetOffers(self, region: str = None) -> dict:
         """Gets store offers."""
         if region is None:
             region = self.region
@@ -563,7 +558,7 @@ class Client:
 
 
     @Limiter()
-    async def Store_GetStorefrontV2(self, region: str = None, puuid: str = None):
+    async def Store_GetStorefrontV2(self, region: str = None, puuid: str = None) -> dict:
         """Gets storefront."""
         if region is None:
             region = self.region
@@ -588,7 +583,7 @@ class Client:
     
     
     @Limiter()
-    async def Store_GetWallet(self, region: str = None, puuid: str = None):
+    async def Store_GetWallet(self, region: str = None, puuid: str = None) -> dict:
         """Gets wallet."""
         if region is None:
             region = self.region
@@ -613,7 +608,7 @@ class Client:
     
     
     @Limiter()
-    async def Store_GetOrder(self, orderId: str, region: str = None):
+    async def Store_GetOrder(self, orderId: str, region: str = None) -> dict:
         """Get Order."""
         if region is None:
             region = self.region
@@ -635,7 +630,7 @@ class Client:
 
 
     @Limiter()
-    async def Store_GetEntitlements(self, itemTypeId: str, region: str = None, puuid: str = None):
+    async def Store_GetEntitlements(self, itemTypeId: str, region: str = None, puuid: str = None) -> dict:
         """Get Entitlements."""
         if region is None:
             region = self.region
@@ -661,7 +656,7 @@ class Client:
     
     # Other
     @Limiter()
-    async def PlayerPref_SavePreferenceV3(self, region: str = None, puuid: str = None):
+    async def PlayerPref_SavePreferenceV3(self, region: str = None, puuid: str = None) -> dict:
         """Save Preference."""
         if puuid is None:
             puuid = self.puuid
@@ -675,7 +670,7 @@ class Client:
                 return await content_verify(response=resp)
 
     @Limiter()
-    async def get_username_from_ids(self, region: str = None, puuids: list = []):
+    async def get_username_from_ids(self, region: str = None, puuids: list = []) -> dict:
         """Gets username from List of PUUIDs"""
         if region is None:
             region = self.region
