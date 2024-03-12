@@ -1,5 +1,7 @@
 # Original author https://github.com/floxay/python-riot-auth
 
+import requests
+import contextlib
 import ctypes
 import json
 import ssl
@@ -11,8 +13,6 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 from urllib.parse import parse_qsl, urlsplit
 
 import aiohttp
-import requests
-
 
 class RiotAuthError(Exception):
     """Base class for RiotAuth errors."""
@@ -27,7 +27,7 @@ class RiotRatelimitError(RiotAuthError):
 
 
 class RiotMultifactorError(RiotAuthError):
-    """Error related to multi-factor authentication."""
+    """Multi-factor failed."""
 
 
 class RiotUnknownResponseTypeError(RiotAuthError):
@@ -114,13 +114,23 @@ class RiotAuth:
         addr = id(ssl_ctx) + sys.getsizeof(object())
         ssl_ctx_addr = ctypes.cast(addr, ctypes.POINTER(ctypes.c_void_p)).contents
 
+        libssl: Optional[ctypes.CDLL] = None
         if sys.platform.startswith("win32"):
-            libssl = ctypes.CDLL("libssl-1_1.dll")
+            for dll_name in (
+                "libssl-3.dll",
+                "libssl-3-x64.dll",
+                "libssl-1_1.dll",
+                "libssl-1_1-x64.dll",
+            ):
+                with contextlib.suppress(FileNotFoundError, OSError):
+                    libssl = ctypes.CDLL(dll_name)
+                    break
         elif sys.platform.startswith(("linux", "darwin")):
-            libssl = ctypes.CDLL(ssl._ssl.__file__)
-        else:
+            libssl = ctypes.CDLL(ssl._ssl.__file__)  # type: ignore
+
+        if libssl is None:
             raise NotImplementedError(
-                "Only Windows (win32), Linux (linux) and macOS (darwin) are supported."
+                "Failed to load libssl. Your platform or distribution might be unsupported, please open an issue."
             )
 
         with warnings.catch_warnings():
@@ -163,6 +173,7 @@ class RiotAuth:
     ) -> List[
         Tuple[str, Union[str, int, List, Dict, None]]
     ]:  # List[Tuple[str, JSONType]]
+        assert self.access_token is not None
         payload = self.access_token.split(".")[1]
         decoded = urlsafe_b64decode(f"{payload}===")
         temp_dict: Dict = json.loads(decoded)
@@ -176,15 +187,72 @@ class RiotAuth:
         data = dict(parse_qsl(result))
         self.__update(extract_jwt=True, **data)
 
+    async def __fetch_access_token(
+        self, session: aiohttp.ClientSession, body: Dict, headers: Dict, data: Dict
+    ) -> bool:
+        multifactor_status = False
+        resp_type = data["type"]
+
+        if resp_type != "response":  # not reauth
+            async with session.put(
+                "https://auth.riotgames.com/api/v1/authorization",
+                json=body,
+                headers=headers,
+            ) as r:
+                data = await r.json()
+                resp_type = data["type"]
+                if resp_type == "response":
+                    ...
+                elif resp_type == "auth":
+                    err = data.get("error")
+                    if err == "auth_failure":
+                        raise RiotAuthenticationError(
+                            f"Failed to authenticate. Make sure username and password are correct. `{err}`."
+                        )
+                    elif err == "rate_limited":
+                        raise RiotRatelimitError()
+                    else:
+                        raise RiotUnknownErrorTypeError(
+                            f"Got unknown error `{err}` during authentication."
+                        )
+                elif resp_type == "multifactor":
+                    multifactor_status = True
+                else:
+                    raise RiotUnknownResponseTypeError(
+                        f"Got unknown response type `{resp_type}` during authentication."
+                    )
+
+        self._cookie_jar = session.cookie_jar
+
+        if not multifactor_status:
+            self.__set_tokens_from_uri(data)
+            await self.__fetch_entitlements_token(session)
+
+        return multifactor_status
+
+    async def __fetch_entitlements_token(self, session: aiohttp.ClientSession) -> None:
+        headers = {
+            "Accept-Encoding": "deflate, gzip, zstd",
+            # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "entitlements",
+            "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
+            "Cache-Control": "no-cache",
+            "Accept": "application/json",
+            "Authorization": f"{self.token_type} {self.access_token}",
+        }
+
+        async with session.post(
+            "https://entitlements.auth.riotgames.com/api/token/v1",
+            headers=headers,
+            json={},
+            # json={"urn": "urn:entitlement:%"},
+        ) as r:
+            self.entitlements_token = (await r.json())["entitlements_token"]
+
     async def authorize(
         self, username: str, password: str, use_query_response_mode: bool = False
-    ) -> str:
+    ) -> bool:
         """
         Authenticate using username and password.
-
-        'Success' -> Successfully authorized
-
-        'MFA' -> Required MFA
         """
         if username and password:
             self._cookie_jar.clear()
@@ -195,7 +263,8 @@ class RiotAuth:
         ) as session:
             headers = {
                 "Accept-Encoding": "deflate, gzip, zstd",
-                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
+                # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
+                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
                 "Cache-Control": "no-cache",
                 "Accept": "application/json",
             }
@@ -220,68 +289,21 @@ class RiotAuth:
                 headers=headers,
             ) as r:
                 data: Dict = await r.json()
-                resp_type = data["type"]
             # endregion
 
-            if resp_type != "response":  # not reauth
-                # region Authenticate
-                body = {
-                    "language": "en_US",
-                    "password": password,
-                    "region": None,
-                    "remember": True,
-                    "type": "auth",
-                    "username": username,
-                }
-                async with session.put(
-                    "https://auth.riotgames.com/api/v1/authorization",
-                    json=body,
-                    headers=headers,
-                ) as r:
-                    data: Dict = await r.json()
-                    resp_type = data["type"]
-                    if resp_type == "response":
-                        ...
-                    elif resp_type == "auth":
-                        err = data.get("error")
-                        if err == "auth_failure":
-                            raise RiotAuthenticationError(
-                                f"Failed to authenticate. Make sure username and password are correct. `{err}`."
-                            )
-                        elif err == "rate_limited":
-                            raise RiotRatelimitError()
-                        else:
-                            raise RiotUnknownErrorTypeError(
-                                f"Got unknown error `{err}` during authentication."
-                            )
-                    elif resp_type == "multifactor":
-                        return 'MFA'
-                    else:
-                        raise RiotUnknownResponseTypeError(
-                            f"Got unknown response type `{resp_type}` during authentication."
-                        )
-                # endregion
+            body = {
+                "language": "en_US",
+                "password": password,
+                "region": None,
+                "remember": False,
+                "type": "auth",
+                "username": username,
+            }
+            return await self.__fetch_access_token(session, body, headers, data)
 
-            self._cookie_jar = session.cookie_jar
-            self.__set_tokens_from_uri(data)
-
-            # region Get new entitlements token
-            headers["Authorization"] = f"{self.token_type} {self.access_token}"
-            async with session.post(
-                "https://entitlements.auth.riotgames.com/api/token/v1",
-                headers=headers,
-                json={},
-                # json={"urn": "urn:entitlement:%"},
-            ) as r:
-                self.entitlements_token = (await r.json())["entitlements_token"]
-            # endregion
-
-            return 'Success'
-
-    async def mfa(self, mfaCode: str) -> str:
+    async def authorize_mfa(self, code: str) -> None:
         """
-        Send MFA Code
-        
+        Send the 2FA and finish authentication.
         """
         conn = aiohttp.TCPConnector(ssl=self._auth_ssl_ctx)
         async with aiohttp.ClientSession(
@@ -289,48 +311,22 @@ class RiotAuth:
         ) as session:
             headers = {
                 "Accept-Encoding": "deflate, gzip, zstd",
-                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
+                # "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT % "rso-auth",
+                "user-agent": RiotAuth.RIOT_CLIENT_USER_AGENT,
                 "Cache-Control": "no-cache",
                 "Accept": "application/json",
             }
             body = {
-                'type': 'multifactor',
-                'code': mfaCode,
-                'rememberDevice': True,
+                "type": "multifactor",
+                "rememberDevice": "false",
+                "code": code,
             }
-            async with session.put(
-                'https://auth.riotgames.com/api/v1/authorization',
-                json=body,
-                headers=headers
-            ) as r:
-                data: Dict = await r.json()
-                err = data.get('error')
-                if err is not None:
-                    if err == "auth_failure":
-                        raise RiotAuthenticationError(
-                            f"Failed to authenticate. Make sure mfa code is correct. `{err}`."
-                        )
-                    elif err == "rate_limited":
-                        raise RiotRatelimitError()
-                    else:
-                        raise RiotUnknownErrorTypeError(
-                            f"Got unknown error `{err}` during authentication."
-                        )
-                self._cookie_jar = session.cookie_jar
-                self.__set_tokens_from_uri(data)  
-
-            # region Get new entitlements token
-            headers["Authorization"] = f"{self.token_type} {self.access_token}"
-            async with session.post(
-                "https://entitlements.auth.riotgames.com/api/token/v1",
-                headers=headers,
-                json={},
-                # json={"urn": "urn:entitlement:%"},
-            ) as r:
-                self.entitlements_token = (await r.json())["entitlements_token"]
-            # endregion
-
-            return 'Success'              
+            if await self.__fetch_access_token(
+                session, body, headers, data={"type": "multifactor"}
+            ):
+                raise RiotMultifactorError(
+                    "Auth with Multi-factor failed. Make sure 2FA code is correct."
+                )
 
     async def reauthorize(self) -> bool:
         """
