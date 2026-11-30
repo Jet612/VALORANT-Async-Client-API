@@ -26,9 +26,9 @@ setup(
     include_package_data=True,
     python_requires=">=3.8",
     install_requires=[
-                    'aiohttp==3.8.3',
+                    'aiohttp==3.14.4',
                     'dataclass_wizard==0.22.2',
-                    'requests==2.28.2',
-                    'setuptools==65.5.0'
+                    'requests==2.33.0',
+                    'setuptools==84.1.0'
                     ]
 )
